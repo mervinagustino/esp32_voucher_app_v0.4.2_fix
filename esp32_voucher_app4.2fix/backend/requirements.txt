@@ -1,0 +1,6 @@
+fastapi>=0.110,<1
+uvicorn[standard]>=0.27,<1
+pydantic>=2.6,<3
+routeros-api>=0.17,<1
+cryptography>=42,<46
+python-dotenv>=1.0,<2

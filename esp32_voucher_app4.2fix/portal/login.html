@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Wi-Fi Voucher Login</title>
+  <link rel="stylesheet" href="portal.css">
+</head>
+<body>
+  <main class="card">
+    <div class="brand">Wi-Fi Access</div>
+    <h1>Connect to Wi-Fi</h1>
+    <p>Enter your single-use voucher code. You do not need a separate username or password.</p>
+    <div class="error" id="error" role="alert" aria-live="polite">$(if error)$(error)$(endif)</div>
+    <form id="login" action="$(link-login-only)" method="post" autocomplete="off">
+      <input type="hidden" name="dst" value="$(link-orig)">
+      <input type="hidden" name="popup" value="true">
+      <input id="routerUser" type="hidden" name="username">
+      <input id="routerPassword" type="hidden" name="password">
+      <label for="voucherCode">Voucher code</label>
+      <input id="voucherCode" name="voucher_code" type="text" inputmode="text" autocapitalize="characters" autocomplete="one-time-code" required minlength="6" maxlength="24" autofocus>
+      <button id="loginButton" type="submit">Validate code and connect</button>
+    </form>
+    <div class="divider"></div>
+    <h2>Buy access with coins</h2>
+    <p>Start a kiosk session, then insert coins into the physical coin slot. Keep this page open while the Android bridge and kiosk are connected.</p>
+    <button id="coinButton" class="secondary" type="button">Start coin purchase</button>
+    <p id="paymentStatus" class="small" aria-live="polite"></p>
+    <p class="small">If the voucher code check cannot reach the kiosk backend, ask the operator to check the LAN connection.</p>
+  </main>
+  <script>
+    // Set this to the backend LAN address. Permit this origin in CORS and RouterOS Walled Garden.
+    const BACKEND_BASE = 'http://192.168.1.100:8080';
+    const form = document.getElementById('login');
+    const codeInput = document.getElementById('voucherCode');
+    const errorBox = document.getElementById('error');
+    const paymentStatus = document.getElementById('paymentStatus');
+    let paymentSession = null;
+    let paymentPoll = null;
+    const api = (path) => `${BACKEND_BASE.replace(/\/$/, '')}${path}`;
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      errorBox.textContent = '';
+      const code = codeInput.value.trim().toUpperCase();
+      if (!code) { errorBox.textContent = 'Enter your voucher code.'; return; }
+      const button = document.getElementById('loginButton');
+      button.disabled = true;
+      try {
+        const response = await fetch(api('/api/portal/vouchers/validate'), {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({code})
+        });
+        if (!response.ok) throw new Error(`Backend returned HTTP ${response.status}`);
+        const result = await response.json();
+        if (!result.valid) throw new Error(result.message || 'Voucher code is invalid or not ready.');
+        document.getElementById('routerUser').value = result.username;
+        document.getElementById('routerPassword').value = result.password;
+        form.submit();
+      } catch (error) {
+        errorBox.textContent = error.message || 'Could not validate the code. Check Wi-Fi and try again.';
+      } finally { button.disabled = false; }
+    });
+
+    document.getElementById('coinButton').addEventListener('click', async () => {
+      const button = document.getElementById('coinButton');
+      button.disabled = true;
+      paymentStatus.textContent = 'Contacting kiosk backend…';
+      try {
+        const response = await fetch(api('/api/portal/payment/start'), {method: 'POST'});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || `Backend returned HTTP ${response.status}`);
+        paymentSession = result.session_id;
+        paymentStatus.textContent = 'Waiting for the Android kiosk bridge. When it is ready, insert coins in the physical slot.';
+        paymentPoll = setInterval(checkPayment, 2500);
+        await checkPayment();
+      } catch (error) {
+        paymentStatus.textContent = error.message || 'Could not start coin payment. Please contact the kiosk operator.';
+        button.disabled = false;
+      }
+    });
+
+    async function checkPayment() {
+      if (!paymentSession) return;
+      try {
+        const response = await fetch(api(`/api/portal/payment/${encodeURIComponent(paymentSession)}`));
+        if (!response.ok) return;
+        const state = await response.json();
+        if (state.status === 'waiting_bridge') paymentStatus.textContent = 'Waiting for Android-to-ESP32 connection…';
+        else if (state.status === 'collecting') paymentStatus.textContent = 'Coin session ready. Insert coins in the physical slot.';
+        else if (state.status === 'credit') paymentStatus.textContent = 'Payment received. Add coins until your selected plan is paid.';
+        else if (state.status === 'pending_sync') paymentStatus.textContent = 'Payment received; waiting for MikroTik to come online before issuing the voucher.';
+        else if (state.status === 'voucher_ready' && state.voucher_code) {
+          clearInterval(paymentPoll); paymentSession = null;
+          paymentStatus.textContent = 'Voucher ready. Validating and connecting…';
+          codeInput.value = state.voucher_code;
+          form.requestSubmit();
+        } else if (state.status === 'expired') {
+          clearInterval(paymentPoll); paymentSession = null;
+          paymentStatus.textContent = 'This coin session expired. Start a new one or ask the operator.';
+          document.getElementById('coinButton').disabled = false;
+        }
+      } catch (_) { paymentStatus.textContent = 'Reconnecting to kiosk backend…'; }
+    }
+  </script>
+</body>
+</html>

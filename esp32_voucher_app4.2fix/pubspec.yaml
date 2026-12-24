@@ -1,0 +1,16 @@
+name: esp32_voucher_app
+description: Flutter Android starter for ESP32 voucher device over Bluetooth Classic SPP.
+publish_to: 'none'
+version: 0.4.2+6
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  shared_preferences: ^2.3.0
+
+flutter:
+  uses-material-design: true

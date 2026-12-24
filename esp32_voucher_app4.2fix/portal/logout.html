@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi Session</title><link rel="stylesheet" href="portal.css"></head>
+<body><main class="card"><div class="brand">Wi-Fi Access</div><h1>Session status</h1>
+<p>Logged in as <strong>$(username)</strong></p>
+<p>Time connected: $(uptime)</p><p>Data used: down $(bytes-in-nice) / up $(bytes-out-nice)</p>
+<form action="$(link-logout)" method="post"><button type="submit" class="secondary">Log out</button></form>
+<p><a href="$(link-status)">Refresh status</a></p></main></body></html>
