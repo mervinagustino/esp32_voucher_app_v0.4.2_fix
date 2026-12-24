@@ -1,0 +1,63 @@
+# This workflow uses actions that are not certified by GitHub.
+# They are provided by a third-party and are governed by
+# separate terms of service, privacy policy, and support
+# documentation.
+
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  backend-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+      - run: python -m compileall -q backend
+      - run: pytest -q backend/tests
+        env:
+          PYTHONPATH: backend
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Ensure Android platform files exist
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -d "android/app/src/main/kotlin" ]; then
+            mkdir -p /tmp/custom-native
+            MANIFEST=android/app/src/main/AndroidManifest.xml
+            if [ -f "$MANIFEST" ]; then cp "$MANIFEST" /tmp/custom-native/AndroidManifest.xml; fi
+            if [ -f pubspec.yaml ]; then cp pubspec.yaml /tmp/custom-native/pubspec.yaml; fi
+            if [ -f analysis_options.yaml ]; then cp analysis_options.yaml /tmp/custom-native/analysis_options.yaml; fi
+            if [ -d test ]; then cp -a test /tmp/custom-native/test; fi
+            flutter create --platforms=android --org com.example --project-name esp32voucher .
+            if [ -f /tmp/custom-native/pubspec.yaml ]; then cp /tmp/custom-native/pubspec.yaml pubspec.yaml; fi
+            if [ -f /tmp/custom-native/AndroidManifest.xml ]; then cp /tmp/custom-native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml; fi
+            if [ -f /tmp/custom-native/analysis_options.yaml ]; then cp /tmp/custom-native/analysis_options.yaml analysis_options.yaml; fi
+            if [ -d /tmp/custom-native/test ]; then rm -rf test && cp -a /tmp/custom-native/test test; fi
+          fi
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib
+      - run: flutter analyze
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-voucher-android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
